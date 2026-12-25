@@ -1,0 +1,58 @@
+name: tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: techcare
+          POSTGRES_USER: techcare
+          POSTGRES_PASSWORD: secret
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U techcare" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6381:6379']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, intl, gd, zip
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Create database roles
+        run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5434 -U techcare -d techcare -f docker/postgres/01-roles.sql
+        env:
+          PGPASSWORD: secret
+
+      - name: Setup Application
+        run: composer setup
+
+      - name: Run CI Checks
+        run: composer ci:check

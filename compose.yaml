@@ -1,0 +1,36 @@
+# Services de développement local. Mots de passe réservés au poste de développement.
+name: techcare
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    ports: ["127.0.0.1:5434:5432"]
+    environment:
+      POSTGRES_DB: techcare
+      POSTGRES_USER: techcare
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "techcare"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6381:6379"]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+  clamav:
+    image: clamav/clamav:stable
+    ports: ["127.0.0.1:3311:3310"]
+    volumes:
+      - clamdb:/var/lib/clamav
+
+volumes:
+  pgdata:
+  clamdb:
