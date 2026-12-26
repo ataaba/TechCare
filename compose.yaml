@@ -31,6 +31,14 @@ services:
     volumes:
       - clamdb:/var/lib/clamav
 
+  # Stockage compatible S3, pour développer l'envoi direct sans compte Cloudflare R2.
+  s3:
+    image: adobe/s3mock:latest
+    ports: ["127.0.0.1:9100:9090"]
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: techcare
+      COM_ADOBE_TESTING_S3MOCK_DOMAIN_INITIAL_BUCKETS: techcare
+
 volumes:
   pgdata:
   clamdb:

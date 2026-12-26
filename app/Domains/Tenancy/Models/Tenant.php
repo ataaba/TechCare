@@ -39,7 +39,7 @@ class Tenant extends Model
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'settings' => 'array'];
+        return ['is_active' => 'boolean', 'settings' => 'array', 'trial_ends_at' => 'datetime', 'suspended_at' => 'datetime'];
     }
 
     /** Date affichée dans le fuseau de l'entreprise (stockée en UTC). */

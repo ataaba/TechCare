@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\CreatesTickets;
 use Tests\TestCase;
 
@@ -46,6 +47,17 @@ class EndToEndTest extends TestCase
         $this->get(URL::temporarySignedRoute('client.access', now()->addHour(), ['tenant' => 'ataaba', 'ticket' => $this->id]));
     }
 
+    private function assertOpen(User $user, bool $diagnostic, bool $quote): void
+    {
+        $this->actingAs($user)->get("/tickets/{$this->id}")->assertInertia(fn (Assert $page) => $page
+            ->where('diagnosticOpen', $diagnostic)->where('quoteOpen', $quote));
+    }
+
+    private function assertCanInvoice(User $user, bool $expected): void
+    {
+        $this->actingAs($user)->get("/tickets/{$this->id}/billing")->assertInertia(fn (Assert $page) => $page->where('canInvoice', $expected));
+    }
+
     public function test_a_ticket_goes_all_the_way(): void
     {
         $this->setUpTickets();
@@ -65,7 +77,10 @@ class EndToEndTest extends TestCase
             'service_mode' => 'atelier', 'version' => 1,
         ]);
         $this->step($ops, 'post', '/assign', ['technician_id' => $tech->id, 'version' => 2]);
+        // Les écrans ne proposent que ce que le serveur acceptera.
+        $this->assertOpen($ops, diagnostic: false, quote: false);
         $this->move($tech, TicketStatus::Diagnosis);
+        $this->assertOpen($ops, diagnostic: true, quote: true);
         $this->step($tech, 'put', '/diagnostic', ['findings' => 'Dalle cassée', 'fee' => 2000]);
         $this->step($desk, 'put', '/quote', ['lines' => [['description' => 'Dalle', 'quantity_milli' => 1000, 'unit_price' => 30000]]]);
 
@@ -80,7 +95,9 @@ class EndToEndTest extends TestCase
         $this->step($tech, 'post', '/work/complete', ['report' => 'Dalle remplacée']);
         $this->step($ops, 'post', '/quality', ['passed' => true]);
 
+        $this->assertCanInvoice($cashier, true);
         $this->step($cashier, 'post', '/invoices');
+        $this->assertCanInvoice($cashier, false);
         $this->step($cashier, 'post', '/payments', [
             'amount' => 30000, 'method' => 'orange_money', 'external_reference' => 'OM-77', 'idempotency_key' => (string) Str::uuid(),
         ]);

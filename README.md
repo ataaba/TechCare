@@ -15,6 +15,7 @@ Dans PowerShell : `$env:Path = "C:\php84;$env:Path"`.
 docker compose up -d --wait postgres redis mailpit
 composer setup
 php artisan db:seed --database=pgsql_owner   # données de démonstration
+php artisan db:seed --class=TestCompanySeeder --database=pgsql_owner   # entreprise d'essai (/teranga), mot de passe provisoire Bienvenue2026!
 ```
 
 ## Lancer

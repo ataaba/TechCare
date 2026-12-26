@@ -4,6 +4,7 @@ namespace App\Domains\Billing\Actions;
 
 use App\Domains\Billing\Models\CreditNote;
 use App\Domains\Billing\Models\Invoice;
+use App\Domains\Contracts\Models\Contract;
 use App\Domains\Tenancy\Support\NumberGenerator;
 use App\Domains\Tickets\Models\Ticket;
 use App\Models\User;
@@ -18,7 +19,9 @@ class IssueCreditNote
     {
         return DB::transaction(function () use ($invoice, $amount, $reason, $actor): CreditNote {
             // Verrou sur le dossier : la facture elle-même ne se verrouille pas en écriture.
-            Ticket::whereKey($invoice->ticket_id)->lockForUpdate()->firstOrFail();
+            $invoice->ticket_id !== null
+                ? Ticket::whereKey($invoice->ticket_id)->lockForUpdate()->firstOrFail()
+                : Contract::whereKey($invoice->contract_id)->lockForUpdate()->firstOrFail();
 
             if ($amount > $invoice->total - (int) $invoice->creditNotes()->sum('amount')) {
                 throw ValidationException::withMessages(['amount' => "L'avoir dépasse le montant restant de la facture."]);

@@ -30,7 +30,7 @@ class DatabaseSeeder extends Seeder
                 ServiceCategory::create(['name' => $name]);
             }
 
-            foreach ([Role::Admin, Role::Operations, Role::Assistant, Role::Technician, Role::Cashier] as $role) {
+            foreach ([Role::Admin, Role::Operations, Role::Assistant, Role::Technician, Role::Cashier, Role::Sales] as $role) {
                 $user = User::factory()->for($tenant)->create([
                     'name' => ucfirst($role->value),
                     'email' => "{$role->value}@example.com",

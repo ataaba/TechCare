@@ -8,4 +8,6 @@ enum PaymentMethod: string
     case Wave = 'wave';
     case OrangeMoney = 'orange_money';
     case Transfer = 'virement';
+    /** Confirmé par le prestataire, jamais saisi à la main. */
+    case Online = 'en_ligne';
 }

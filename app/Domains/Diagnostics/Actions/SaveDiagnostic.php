@@ -19,13 +19,19 @@ class SaveDiagnostic
         TicketStatus::InProgress, TicketStatus::WaitingParts, TicketStatus::WaitingCustomer, TicketStatus::Unrepairable,
     ];
 
+    /** L'écran ne propose la saisie que lorsqu'elle sera acceptée. */
+    public static function accepts(Ticket $ticket): bool
+    {
+        return in_array($ticket->status, self::OPEN, true);
+    }
+
     /** @param  array<string, mixed>  $data */
     public function handle(Ticket $ticket, array $data, User $actor): Diagnostic
     {
         return DB::transaction(function () use ($ticket, $data, $actor): Diagnostic {
             Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
-            if (! in_array($ticket->status, self::OPEN, true)) {
+            if (! self::accepts($ticket)) {
                 throw ValidationException::withMessages(['ticket' => "Le diagnostic n'est pas ouvert à cette étape."]);
             }
 

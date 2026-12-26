@@ -5,6 +5,10 @@ namespace App\Domains\WorkOrders\Http;
 use App\Domains\Catalog\Models\CatalogItem;
 use App\Domains\Identity\Enums\Permission;
 use App\Domains\Media\Models\Media;
+use App\Domains\Stock\Actions\StockLedger;
+use App\Domains\Stock\Http\StockAccess;
+use App\Domains\Stock\Models\StockLocation;
+use App\Domains\Stock\Models\StockReservation;
 use App\Domains\Support\Signature;
 use App\Domains\Tenancy\Models\Tenant;
 use App\Domains\Tenancy\Support\TenantRule;
@@ -25,22 +29,25 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class WorkOrderController extends Controller
 {
-    public function show(Ticket $ticket): Response
+    public function show(Request $request, Ticket $ticket): Response
     {
         Gate::authorize('view', $ticket);
 
         return Inertia::render('tickets/work-order', [
             'ticket' => $ticket,
+            'locations' => StockAccess::locations($request->user())->where('agency_id', $ticket->agency_id)->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'workOrder' => WorkOrder::where('ticket_id', $ticket->id)
                 ->with(['checklist.doneBy:id,name', 'timeEntries.author:id,name', 'consumables'])->first(),
             'qualityChecks' => QualityCheck::where('ticket_id', $ticket->id)->orderBy('id')->get(),
             'photos' => Media::where('ticket_id', $ticket->id)->whereIn('stage', ['before', 'after'])->orderBy('id')->get(),
-            'catalogItems' => CatalogItem::where('is_active', true)->orderBy('name')->get(['id', 'type', 'name', 'reference']),
+            'catalogItems' => CatalogItem::where('is_active', true)->orderBy('name')->get(['id', 'type', 'name', 'reference', 'stock_tracked']),
+            'reservations' => StockReservation::where('ticket_id', $ticket->id)->where('quantity_milli', '>', 0)->orderBy('id')->get(['id', 'catalog_item_id', 'location_id', 'quantity_milli']),
         ]);
     }
 
@@ -82,7 +89,7 @@ class WorkOrderController extends Controller
         return back();
     }
 
-    public function addConsumable(Request $request, Ticket $ticket, OpenWorkOrder $open): RedirectResponse
+    public function addConsumable(Request $request, Ticket $ticket, OpenWorkOrder $open, StockLedger $stock): RedirectResponse
     {
         $this->authorizeWork($request, $ticket);
 
@@ -91,11 +98,22 @@ class WorkOrderController extends Controller
             'label' => ['required_without:catalog_item_id', 'nullable', 'string', 'max:255'],
             'quantity_milli' => ['required', 'integer', 'min:1', 'max:1000000'],
             'unit_cost' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'location_id' => ['nullable', TenantRule::exists('stock_locations')],
+            'serial' => ['nullable', 'string', 'max:80'],
         ]);
-        $data['label'] ??= CatalogItem::findOrFail($request->string('catalog_item_id')->toString())->name;
-        $data['unit_cost'] ??= 0;
+        $item = isset($data['catalog_item_id']) ? CatalogItem::whereKey($data['catalog_item_id'])->firstOrFail() : null;
+        $data['label'] ??= $item?->name;
+        $data['unit_cost'] ??= $item?->getAttribute('purchase_price') ?? 0;
+        $location = $item?->getAttribute('stock_tracked') ? $this->stockLocation($request, $ticket, $data['location_id'] ?? null) : null;
+        $data['location_id'] = $location?->id;
 
-        DB::transaction(fn () => $open->handle($ticket)->consumables()->create($data));
+        DB::transaction(function () use ($request, $ticket, $open, $stock, $data, $item, $location): void {
+            $open->handle($ticket)->consumables()->create($data);
+
+            if ($item !== null && $location !== null) {
+                $stock->consume($ticket, $location, $item, (int) $data['quantity_milli'], $request->user(), $data['serial'] ?? null);
+            }
+        });
 
         return back();
     }
@@ -153,10 +171,23 @@ class WorkOrderController extends Controller
         return back();
     }
 
-    public function removeConsumable(Request $request, Consumable $consumable): RedirectResponse
+    public function removeConsumable(Request $request, Consumable $consumable, StockLedger $stock): RedirectResponse
     {
-        $this->orderForCorrection($request, $consumable->getAttribute('work_order_id'));
-        $consumable->delete();
+        $order = $this->orderForCorrection($request, $consumable->getAttribute('work_order_id'));
+
+        DB::transaction(function () use ($request, $consumable, $stock, $order): void {
+            // La pièce retirée revient à l'emplacement d'où elle venait.
+            if ($location = $consumable->getAttribute('location_id')) {
+                $stock->move(
+                    StockLocation::whereKey($location)->firstOrFail(),
+                    CatalogItem::whereKey($consumable->getAttribute('catalog_item_id'))->firstOrFail(),
+                    (int) $consumable->getAttribute('quantity_milli'), 'return', $request->user(),
+                    ['ticket_id' => $order->ticket_id, 'serial' => $consumable->getAttribute('serial')],
+                );
+            }
+
+            $consumable->delete();
+        });
 
         return back();
     }
@@ -174,6 +205,19 @@ class WorkOrderController extends Controller
             'minutes' => (int) $order->timeEntries()->sum('minutes'),
             'signature' => $order->getAttribute('signature_path') ? Signature::dataUri($order->getAttribute('signature_path')) : null,
         ])->setPaper('a4')->stream("intervention-{$ticket->reference}.pdf");
+    }
+
+    /** La pièce sort d'un emplacement de l'agence du dossier ; sans choix, s'il n'y en a qu'un. */
+    private function stockLocation(Request $request, Ticket $ticket, ?string $id): StockLocation
+    {
+        $locations = StockAccess::locations($request->user())->where('agency_id', $ticket->agency_id)->where('is_active', true)
+            ->when($id, fn ($q) => $q->whereKey($id))->limit(2)->get();
+
+        if ($locations->count() !== 1) {
+            throw ValidationException::withMessages(['location_id' => 'Choisissez un emplacement de stock de l’agence du dossier.']);
+        }
+
+        return $locations->first();
     }
 
     private function orderForCorrection(Request $request, string $orderId): WorkOrder

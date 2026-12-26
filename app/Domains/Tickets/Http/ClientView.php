@@ -11,6 +11,7 @@ use App\Domains\Reporting\Models\SatisfactionResponse;
 use App\Domains\Tenancy\Models\Tenant;
 use App\Domains\Tickets\Enums\TicketStatus;
 use App\Domains\Tickets\Models\Ticket;
+use App\Domains\Warranty\Models\Warranty;
 
 /** Liste blanche des données visibles par le client : jamais de note interne. */
 class ClientView
@@ -34,6 +35,9 @@ class ClientView
             'payments' => Payment::where('ticket_id', $ticket->id)->orderBy('id')->get()->map(fn (Payment $p) => [
                 'id' => $p->id, 'reference' => $p->reference, 'amount' => $p->amount, 'method' => $p->method,
                 'paid_at' => $p->created_at->toIso8601String(),
+            ])->all(),
+            'warranties' => Warranty::where('ticket_id', $ticket->id)->orderBy('id')->get()->map(fn (Warranty $w) => [
+                'label' => $w->label, 'starts_on' => $w->starts_on->toDateString(), 'ends_on' => $w->ends_on->toDateString(),
             ])->all(),
             // Reste à payer, avoirs et règlements déduits.
             'balance_due' => app(Balance::class)->of($ticket->id)['due'],

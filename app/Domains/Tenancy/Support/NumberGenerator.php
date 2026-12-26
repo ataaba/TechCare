@@ -15,7 +15,7 @@ class NumberGenerator
 {
     public const PREFIXES = [
         'ticket' => 'TK', 'quote' => 'DV', 'invoice' => 'FA',
-        'credit_note' => 'AV', 'payment' => 'RC', 'reception' => 'BD',
+        'credit_note' => 'AV', 'payment' => 'RC', 'reception' => 'BD', 'contract' => 'CT',
     ];
 
     public function __construct(private TenantContext $context) {}

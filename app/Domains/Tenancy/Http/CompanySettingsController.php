@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tenancy\Http;
 
+use App\Domains\Catalog\Models\ServiceCategory;
 use App\Domains\Identity\Enums\Permission;
 use App\Domains\Tenancy\Actions\UpdateCompany;
 use App\Domains\Tenancy\Models\Tenant;
@@ -30,6 +31,7 @@ class CompanySettingsController extends Controller
             'company' => $tenant->makeHidden('logo_path'),
             'logoUrl' => $tenant->logo_path ? route('company.logo') : null,
             'defaultPrefixes' => NumberGenerator::PREFIXES,
+            'categories' => ServiceCategory::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

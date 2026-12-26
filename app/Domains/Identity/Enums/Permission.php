@@ -18,4 +18,8 @@ enum Permission: string
     case IssueInvoices = 'invoices.issue';
     case RecordPayments = 'payments.record';
     case RefundPayments = 'payments.refund';
+    case ManageStock = 'stock.manage';
+    case ManageContracts = 'contracts.manage';
+    case ManageProspects = 'prospects.manage';
+    case ValidateCommissions = 'commissions.validate';
 }

@@ -34,7 +34,14 @@ class UpdateCompanyRequest extends FormRequest
             'timezone' => ['required', 'timezone'],
             'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg', 'max:1024', 'dimensions:max_width=2000,max_height=2000'],
 
-            'settings' => ['sometimes', 'array:numbering,business_hours,sla_hours,quote_validity_days,diagnostic_fee,warranty_days,checklists,notifications,documents'],
+            'settings' => ['sometimes', 'array:numbering,business_hours,sla_hours,quote_validity_days,diagnostic_fee,warranty_days,checklists,notifications,documents,stock,commission_rate_bps,labor_hourly_cost,messaging,online_payment'],
+            'settings.messaging' => ['array:sms,whatsapp'],
+            'settings.messaging.*' => ['boolean'],
+            'settings.online_payment' => ['boolean'],
+            'settings.labor_hourly_cost' => ['integer', 'min:0', 'max:1000000'],
+            'settings.commission_rate_bps' => ['integer', 'between:0,5000'],
+            'settings.stock' => ['array:allow_negative'],
+            'settings.stock.allow_negative' => ['boolean'],
             'settings.numbering' => ['array:'.implode(',', array_keys(NumberGenerator::PREFIXES))],
             'settings.numbering.*' => ['string', 'regex:/^[A-Z0-9]{1,8}$/'],
             // Un jour absent est un jour fermé.

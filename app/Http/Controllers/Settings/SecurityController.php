@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Domains\Identity\Actions\RevokeSessions;
+use App\Domains\Identity\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
@@ -39,6 +40,10 @@ class SecurityController extends Controller
                     ->all()
                 : [],
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            // L'administrateur reste sur cette page tant qu'il n'a pas activé la double authentification.
+            'twoFactorRequired' => config('techcare.require_admin_two_factor')
+                && $request->user()->two_factor_confirmed_at === null
+                && ($request->user()->is_super_admin || $request->user()->hasRole(Role::Admin->value)),
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {

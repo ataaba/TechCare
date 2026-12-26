@@ -27,6 +27,10 @@ jobs:
         image: redis:7-alpine
         ports: ['6381:6379']
 
+      s3:
+        image: adobe/s3mock:latest
+        ports: ['9100:9090']
+
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -20,6 +20,6 @@ abstract class TenantModel extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logFillable()->logExcept(['code_hash', 'signature_path'])->logOnlyDirty()->dontLogEmptyChanges();
+        return LogOptions::defaults()->logFillable()->logExcept(['code_hash', 'signature_path', 'upload_id'])->logOnlyDirty()->dontLogEmptyChanges();
     }
 }

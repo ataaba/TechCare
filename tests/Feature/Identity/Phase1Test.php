@@ -51,11 +51,11 @@ class Phase1Test extends TestCase
     {
         $expected = [
             'admin' => array_column(Permission::cases(), 'value'),
-            'operations' => ['customers.create', 'tickets.create', 'tickets.assign', 'diagnostics.write', 'work_orders.write', 'quotes.create', 'quotes.discount', 'quality.control'],
+            'operations' => ['customers.create', 'tickets.create', 'tickets.assign', 'diagnostics.write', 'work_orders.write', 'quotes.create', 'quotes.discount', 'stock.manage', 'contracts.manage', 'prospects.manage', 'quality.control'],
             'assistante' => ['customers.create', 'tickets.create', 'quotes.create', 'invoices.issue'],
             'technicien' => ['diagnostics.write', 'work_orders.write'],
             'caisse' => ['invoices.issue', 'payments.record'],
-            'commercial' => [],
+            'commercial' => ['contracts.manage', 'prospects.manage'],
         ];
 
         foreach (Role::cases() as $role) {

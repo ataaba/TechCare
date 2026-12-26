@@ -9,16 +9,25 @@ use App\Domains\Billing\Models\Payment;
 use App\Domains\Catalog\Models\CatalogItem;
 use App\Domains\Catalog\Models\ServiceCategory;
 use App\Domains\Catalog\Models\Tax;
+use App\Domains\Contracts\Models\Contract;
+use App\Domains\Crm\Models\Commission;
+use App\Domains\Crm\Models\Prospect;
 use App\Domains\Customers\Models\Contact;
 use App\Domains\Customers\Models\Customer;
 use App\Domains\Customers\Models\Equipment;
 use App\Domains\Identity\Enums\Role;
 use App\Domains\Media\Models\Media;
+use App\Domains\Planning\Models\PlannedSlot;
+use App\Domains\Platform\Models\SupportGrant;
 use App\Domains\Quotes\Models\Quote;
 use App\Domains\Quotes\Models\QuoteVersion;
+use App\Domains\Stock\Models\StockLocation;
+use App\Domains\Stock\Models\StockReservation;
+use App\Domains\Stock\Models\Supplier;
 use App\Domains\Tenancy\Models\Agency;
 use App\Domains\Tenancy\Models\Tenant;
 use App\Domains\Tickets\Actions\CreateRequest;
+use App\Domains\Warranty\Models\WarrantyClaim;
 use App\Domains\WorkOrders\Models\ChecklistItem;
 use App\Domains\WorkOrders\Models\Consumable;
 use App\Domains\WorkOrders\Models\TimeEntry;
@@ -49,7 +58,19 @@ class RouteIsolationTest extends TestCase
             $order = WorkOrder::create(['ticket_id' => $ticket->id]);
             $invoice = Invoice::create(['reference' => 'FA-X', 'ticket_id' => $ticket->id, 'issued_by_id' => $stranger->id, 'customer' => [], 'issuer' => [], 'subtotal' => 1, 'tax_total' => 0, 'total' => 1]);
 
+            $location = StockLocation::create(['agency_id' => $agency->id, 'name' => 'x']);
+            $part = CatalogItem::create(['type' => 'part', 'name' => 'S', 'unit_price' => 1]);
+
             return [
+                'grant' => SupportGrant::create(['granted_by_id' => $stranger->id, 'reason' => 'x', 'expires_at' => now()->addHour()])->id,
+                'prospect' => Prospect::create(['type' => 'company', 'name' => 'x', 'phone' => '1', 'owner_id' => $stranger->id])->id,
+                'commission' => Commission::create(['user_id' => $stranger->id, 'month' => '2027-01', 'base' => 1, 'rate_bps' => 1, 'amount' => 1])->id,
+                'contract' => Contract::create(['reference' => 'CT-X', 'customer_id' => Customer::sole()->id, 'agency_id' => $agency->id, 'category_id' => $category->id, 'created_by_id' => $stranger->id, 'starts_on' => now(), 'ends_on' => now()->addYear(), 'duration_months' => 12])->id,
+                'slot' => PlannedSlot::create(['ticket_id' => $ticket->id, 'technician_id' => $stranger->id, 'created_by_id' => $stranger->id, 'kind' => 'site', 'starts_at' => now(), 'ends_at' => now()->addHour()])->id,
+                'claim' => WarrantyClaim::create(['ticket_id' => $ticket->id, 'recorded_by_id' => $stranger->id, 'description' => 'x'])->id,
+                'location' => $location->id,
+                'supplier' => Supplier::create(['name' => 'x'])->id,
+                'reservation' => StockReservation::create(['location_id' => $location->id, 'catalog_item_id' => $part->id, 'ticket_id' => $ticket->id, 'user_id' => $stranger->id, 'quantity_milli' => 1])->id,
                 'ticket' => $ticket->id,
                 'user' => $stranger->id,
                 'agency' => $agency->id,

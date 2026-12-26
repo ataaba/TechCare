@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tenancy\Http;
 
+use App\Domains\Platform\Support\Quota;
 use App\Domains\Tenancy\Models\Agency;
 use App\Domains\Tenancy\Support\TenantRule;
 use App\Http\Controllers\Controller;
@@ -22,22 +23,34 @@ class AgencyController extends Controller
         return Inertia::render('company/agencies', ['agencies' => Agency::orderBy('name')->get()]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, Quota $quota): RedirectResponse
     {
         Gate::authorize('create', Agency::class);
 
-        Agency::create($this->validated($request, null));
+        $data = $this->validated($request, null);
+
+        DB::transaction(function () use ($data, $quota): void {
+            if ($data['is_active'] ?? true) {
+                $quota->ensureRoomForAgency();
+            }
+
+            Agency::create($data);
+        });
 
         return back();
     }
 
-    public function update(Request $request, Agency $agency): RedirectResponse
+    public function update(Request $request, Agency $agency, Quota $quota): RedirectResponse
     {
         Gate::authorize('update', $agency);
 
         $data = $this->validated($request, $agency->id);
 
-        DB::transaction(function () use ($agency, $data): void {
+        DB::transaction(function () use ($agency, $data, $quota): void {
+            if (($data['is_active'] ?? false) && ! $agency->getAttribute('is_active')) {
+                $quota->ensureRoomForAgency();
+            }
+
             // Verrou sur les agences de l'entreprise : deux désactivations simultanées restent contrôlées.
             $active = Agency::where('is_active', true)->lockForUpdate()->pluck('id');
 

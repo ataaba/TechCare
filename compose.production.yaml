@@ -1,0 +1,143 @@
+# Déploiement Dokploy. Les secrets viennent des variables d'environnement, jamais de ce fichier.
+name: techcare-prod
+
+x-app: &app
+    build: .
+    restart: unless-stopped
+    environment:
+        APP_NAME: 'ATAABA TechCare'
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        APP_KEY: ${APP_KEY:?}
+        APP_URL: ${APP_URL:?}
+        APP_LOCALE: fr
+        TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
+        LOG_CHANNEL: stderr
+        LOG_LEVEL: warning
+        DB_CONNECTION: pgsql
+        DB_HOST: postgres
+        DB_PORT: '5432'
+        DB_DATABASE: techcare
+        DB_USERNAME: techcare_app
+        DB_PASSWORD: ${DB_APP_PASSWORD:?}
+        DB_APP_ROLE: techcare_app
+        REDIS_CLIENT: predis
+        REDIS_HOST: redis
+        CACHE_STORE: redis
+        QUEUE_CONNECTION: redis
+        SESSION_DRIVER: database
+        SESSION_SECURE_COOKIE: 'true'
+        HASH_DRIVER: argon2id
+        REQUIRE_ADMIN_TWO_FACTOR: 'true'
+        ANTIVIRUS: clamav
+        CLAMAV_HOST: clamav
+        CLAMAV_PORT: '3310'
+        MEDIA_DISK: ${MEDIA_DISK:-s3}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+        AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-auto}
+        AWS_BUCKET: ${AWS_BUCKET:-}
+        AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+        MAIL_MAILER: smtp
+        MAIL_HOST: ${MAIL_HOST:?}
+        MAIL_PORT: ${MAIL_PORT:-587}
+        MAIL_USERNAME: ${MAIL_USERNAME:-}
+        MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+        MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
+        SIGNUP_ENABLED: ${SIGNUP_ENABLED:-false}
+    volumes:
+        - storage:/app/storage/app
+    depends_on:
+        migrate:
+            condition: service_completed_successfully
+
+services:
+    # S'exécute à chaque déploiement, avec le rôle propriétaire, puis s'arrête.
+    migrate:
+        build: .
+        restart: 'no'
+        command:
+            ['php', 'artisan', 'migrate', '--database=pgsql_owner', '--force']
+        environment:
+            APP_ENV: production
+            APP_KEY: ${APP_KEY:?}
+            DB_CONNECTION: pgsql
+            DB_HOST: postgres
+            DB_PORT: '5432'
+            DB_DATABASE: techcare
+            DB_OWNER_USERNAME: techcare
+            DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?}
+            DB_APP_ROLE: techcare_app
+            CACHE_STORE: array
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    web:
+        <<: *app
+        expose: ['8080']
+
+    worker:
+        <<: *app
+        command:
+            ['php', 'artisan', 'queue:work', '--tries=3', '--max-time=3600']
+
+    scheduler:
+        <<: *app
+        command: ['php', 'artisan', 'schedule:work']
+
+    postgres:
+        image: postgres:18-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: techcare
+            POSTGRES_USER: techcare
+            POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?}
+            DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+        volumes:
+            - pgdata:/var/lib/postgresql
+            - ./docker/postgres-prod:/docker-entrypoint-initdb.d:ro
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-U', 'techcare']
+            interval: 5s
+            retries: 20
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes']
+        volumes:
+            - redisdata:/data
+
+    # Compter environ 1,5 à 2 Go de mémoire pour l'antivirus seul.
+    clamav:
+        image: clamav/clamav:stable
+        restart: unless-stopped
+        volumes:
+            - clamdb:/var/lib/clamav
+
+    backup:
+        build: ./docker/backup
+        restart: unless-stopped
+        environment:
+            PGHOST: postgres
+            PGDATABASE: techcare
+            PGUSER: techcare
+            PGPASSWORD: ${DB_OWNER_PASSWORD:?}
+            BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?}
+            BACKUP_REMOTE: r2:${BACKUP_BUCKET:?}
+            BACKUP_KEEP_DAYS: '30'
+            RCLONE_CONFIG_R2_TYPE: s3
+            RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+            RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:?}
+            RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:?}
+            RCLONE_CONFIG_R2_ENDPOINT: ${BACKUP_ENDPOINT:?}
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+volumes:
+    pgdata:
+    redisdata:
+    clamdb:
+    storage:

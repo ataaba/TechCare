@@ -27,13 +27,18 @@ class IssueInvoice
 
     public function __construct(private NumberGenerator $numbers, private Balance $balance) {}
 
+    public static function accepts(Ticket $ticket): bool
+    {
+        return in_array($ticket->status, self::BILLABLE, true);
+    }
+
     /** @param  list<array{description: string, quantity_milli: int, unit_price: int}>  $manualLines */
     public function handle(Ticket $ticket, User $actor, array $manualLines = []): Invoice
     {
         return DB::transaction(function () use ($ticket, $actor, $manualLines): Invoice {
             $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
-            if (! in_array($locked->status, self::BILLABLE, true)) {
+            if (! self::accepts($locked)) {
                 $this->fail("Ce dossier n'est pas encore facturable.");
             }
 

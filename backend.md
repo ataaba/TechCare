@@ -93,6 +93,8 @@ Test obligatoire à chaque phase (REC-04) : avec deux tenants, tout accès crois
 | Créer un devis | ✓ | ✓ | ✓ | | |
 | Accorder une remise | ✓ | ✓ | | | |
 | Contrôle qualité | ✓ | ✓ | | | |
+| Gérer le stock (entrées, sorties, inventaires) | ✓ | ✓ | | | |
+| Gérer les contrats (aussi le commercial) | ✓ | ✓ | | | |
 | Émettre une facture | ✓ | | ✓ | | ✓ |
 | Encaisser | ✓ | | | | ✓ |
 | Rembourser, faire un avoir | ✓ | | | | |
@@ -189,6 +191,12 @@ Branches : `attente_pieces`, `attente_client`, `devis_refuse`, `non_reparable`, 
 
 Authentification du personnel par Sanctum. Validation, pagination, limites de débit, documentation OpenAPI.
 
+**Réalisé** (le webhook de paiement viendra avec le lot 2) :
+- Jeton du personnel : `POST /v1/auth/token` (e-mail, mot de passe, nom de l'appareil, code de double authentification si activée), valable 30 jours ; `DELETE /v1/auth/token`. Désactivation du compte ou changement de mot de passe : les jetons tombent.
+- Jeton client, 2 heures, un seul dossier : rendu à la création de la demande, ou via `POST /v1/public/{tenant}/client/code` puis `.../client/token`.
+- Ajouts au tableau : `GET /v1/tickets`, `GET /v1/tickets/{id}`, `POST /v1/quotes/{version}/refuse`. Pour un devis, l'identifiant est celui de la version lue.
+- Documentation : `/docs/api` (en local seulement), générée depuis le code.
+
 ## 12. Sécurité et exploitation
 
 - HTTPS, mots de passe Argon2id, double facteur obligatoire pour les administrateurs, sessions révocables, protection CSRF.
@@ -229,7 +237,7 @@ Hors phase 1 : console et compte superadministrateur (lot 3), accès support (lo
 
 Règles : chaque rubrique de `settings` envoyée remplace la sienne, les autres sont conservées ; un article, une taxe ou une catégorie inactifs ne sont plus proposables.
 
-Limites : devise XOF uniquement ; horaires enregistrés mais pas encore pris en compte dans les délais (SLA, lot 2) ; durée de garantie enregistrée, utilisée au lot 2 ; import CSV des clients et articles à faire.
+Limites : devise XOF uniquement ; horaires enregistrés mais pas encore pris en compte dans les délais (SLA, lot 2) ; durée de garantie enregistrée, utilisée au lot 2 ; import CSV des clients et articles disponible (modèle à télécharger, aperçu avant import, erreurs ligne par ligne).
 
 **Phase 3 — Clients et demandes**
 - [x] Fiches clients, contacts et équipements (un même numéro de série reste un seul appareil)
@@ -237,7 +245,7 @@ Limites : devise XOF uniquement ; horaires enregistrés mais pas encore pris en 
 - [x] Envois simultanés sans doublon ni erreur
 - [x] Médias : quarantaine, antivirus, métadonnées des photos retirées, reprise automatique après panne (`media:rescan`, toutes les 15 minutes)
 
-Limites : envoi via le serveur, pas encore direct vers R2 ; métadonnées des vidéos conservées ; lecture vidéo sans avance rapide tant que le stockage R2 n'est pas en place. En production, le planificateur (`php artisan schedule:work`) et le traitement des files (`queue:work`) doivent tourner.
+Envoi direct avec reprise (morceaux de 5 Mo, adresses signées) actif dès que `MEDIA_DISK=s3` ; sinon envoi par le serveur. Les envois abandonnés sont supprimés après 24 h. Limites : métadonnées des vidéos conservées ; testé contre un serveur compatible S3 local, pas encore contre un compte R2 réel (règle CORS `PUT` à ajouter sur le bucket). En production, le planificateur (`php artisan schedule:work`) et le traitement des files (`queue:work`) doivent tourner.
 
 **Phase 4 — Tickets et suivi**
 - [x] Qualification et correction (priorité, catégorie, agence) sans relancer le délai, affectation, rendez-vous (modifiable, annulable)
@@ -276,7 +284,7 @@ Limites : la personne qui a fait le travail peut aussi le contrôler si elle en 
 - [x] Caisse par agent et par agence, écart justifié, suivi de toutes les caisses par l'administrateur, totaux par mode
 - [x] Journaux des encaissements et des ventes (CSV), bornés aux agences de la personne
 
-Limites : XLSX à faire (le CSV s'ouvre dans Excel) ; mentions légales et règles fiscales à valider par ATAABA avant production ; paiement en ligne (lot 2) ; après une réouverture sous garantie, un travail supplémentaire payant demande un avoir puis une nouvelle facture.
+Exports disponibles en CSV et en XLSX. Limites : mentions légales et règles fiscales à valider par ATAABA avant production ; paiement en ligne (lot 2) ; après une réouverture sous garantie, un travail supplémentaire payant demande un avoir puis une nouvelle facture.
 
 **Phase 9 — Pilotage**
 - [x] Indicateurs KPI-01, filtres période, agence, technicien et service ; journées dans le fuseau de l'entreprise
@@ -294,14 +302,32 @@ Limites : pas d'export des indicateurs ni de rapport PDF (EXP-01, P1) ; marge, r
 ### Lot 2 — Exploitation (P1)
 Stock, planning et SLA, contrats, garantie, prospection, SMS et WhatsApp, paiement intégré, marge et reporting avancé, accès support.
 
+**Stock (STK-01) — réalisé.** Fournisseurs, emplacements par agence, prix d'achat et seuil d'alerte par article, entrées, sorties motivées, inventaires, transferts, réservations par dossier, pièces à numéro de série. La pose d'une pièce sur une intervention la sort du stock, son retrait l'y remet ; les réservations sont libérées en fin de dossier. Stock négatif refusé, sauf réglage `stock.allow_negative`. Droit `stock.manage` : administrateur et responsable d'exploitation. Limites : pas de bons de commande fournisseur ; l'inventaire se saisit article par article.
+
+**Garantie (SAV-01) — réalisé.** À la restitution, une garantie par ligne du devis accepté : durée de l'article, sinon `warranty_days` de l'entreprise ; 0 = aucune. Réclamation sur le dossier d'origine, décision par un responsable (motif obligatoire pour refuser, ou pour accepter hors garantie) ; l'acceptation réouvre le dossier. Coût SAV = pièces et temps saisis depuis la décision, plus frais ajoutés. Les dates sont visibles par le client.
+
+**Planning et SLA (INT-06) — réalisé.** Créneaux atelier, site, collecte et livraison, sans double réservation d'un technicien ; frais de déplacement notés (facturés par une ligne du devis) ; calendrier et liste des retards. Délai cible compté dans les horaires d'ouverture (temps calendaire si aucun horaire), suspendu pendant les attentes client, pièces et réponse au devis. Alerte e-mail unique aux responsables (`sla:alert`, toutes les 15 min). Limite : pas de jours fériés.
+
+**Contrats (CTR-01) — réalisé.** Client entreprise, sites, parc, visites préventives, facturation périodique d'avance, couverture, exclusions, délai propre, plafond d'interventions par période, renouvellement tacite, résiliation, rapport mensuel PDF. Tâche quotidienne `contracts:run` (rattrape les échéances manquées, sans doublon). Droit `contracts.manage` : administrateur, responsable d'exploitation, commercial. Limites : pas de prorata ni de révision de tarif ; la liste des impayés des statistiques ne couvre que les dossiers.
+
+**Prospection (CRM-01) — réalisé.** Prospects avec source, commercial, étapes, notes, relances et conversion en client. Commission mensuelle sur les encaissements nets des clients apportés, taux `commission_rate_bps` (aucun par défaut), validée par l'administrateur avant paiement. Limite : pas de devis formel avant conversion, seulement un montant estimé.
+
+**Reporting avancé (KPI-02) — réalisé.** Pour l'administrateur : marge et coût par métier, coût moyen, retours sous garantie, délais tenus, productivité par technicien, chiffre d'affaires et revenu mensuel récurrent des contrats. Population : dossiers terminés dans la période, annulés exclus. Coût de la main-d'œuvre : réglage `labor_hourly_cost`.
+
+**Messages et paiement en ligne (NOT-01, FIN-03) — préparés, prestataires à brancher.** SMS ou WhatsApp en plus de l'e-mail selon la préférence du client et les réglages `messaging.*`, texte court sans donnée sensible, trois essais, journal d'envoi. Paiement du solde depuis le suivi (`online_payment`), webhook signé, état revérifié auprès du prestataire, sans doublon ; montant inattendu ou dossier déjà réglé : statut `review`. Seules des simulations existent (`log`, `fake`), refusées en production.
+
 ### Lot 3 — Commercialisation (P2)
 Inscription autonome, essai, offres et quotas, facturation SaaS, suspension, console superadministrateur.
 
+**Réalisé.** Trois offres (modifiables dans la console) avec limites d'utilisateurs, d'agences et de stockage et fonctions activées ; inscription avec essai, fermée par défaut (`SIGNUP_ENABLED`) ; facture mensuelle (`saas:run`), relance, suspension après 10 jours d'impayé (lecture et export seulement, rien n'est supprimé), levée au paiement saisi dans la console. Console `/platform` : volumes, revenu mensuel, impayés, jamais le contenu des dossiers. Superadministrateur créé par `techcare:create-super-admin`. Accès support : ouvert par l'entreprise pour 72 h au plus, lecture seule, chaque consultation tracée. Sessions visibles et révocables dans les réglages. Limites : pas de paiement en ligne de l'abonnement ni de prorata ; une entreprise sans offre n'a aucune limite.
+
 ### Reste à faire côté backend
-- API `/v1` avec Sanctum et documentation OpenAPI (section 11).
-- Envoi direct des fichiers vers R2 avec reprise.
-- Image Docker et déploiement Dokploy, sauvegardes et restauration testée.
-- Sessions révocables depuis l'interface, export XLSX, import CSV des clients et articles.
+Le code est en place ; restent les opérations sur le serveur (voir `DEPLOIEMENT.md`) :
+- premier déploiement sur Dokploy et vérification en conditions réelles ;
+- stockage R2, envoi d'e-mails, puis une restauration d'essai depuis R2 ;
+- choix des prestataires de SMS et de paiement.
+
+Données personnelles : l'administrateur peut exporter les données d'un client et l'anonymiser (dossiers terminés et soldés). Factures, signatures, photos et descriptions de panne sont conservées ; la durée de conservation reste à fixer.
 
 ## 14. À confirmer par ATAABA
 

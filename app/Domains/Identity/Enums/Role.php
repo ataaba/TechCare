@@ -20,7 +20,7 @@ enum Role: string
             self::Operations => [
                 Permission::CreateCustomers, Permission::CreateTickets, Permission::AssignTickets,
                 Permission::WriteDiagnostics, Permission::WriteWorkOrders, Permission::CreateQuotes,
-                Permission::DiscountQuotes, Permission::ControlQuality,
+                Permission::DiscountQuotes, Permission::ControlQuality, Permission::ManageStock, Permission::ManageContracts, Permission::ManageProspects,
             ],
             self::Assistant => [
                 Permission::CreateCustomers, Permission::CreateTickets,
@@ -28,7 +28,7 @@ enum Role: string
             ],
             self::Technician => [Permission::WriteDiagnostics, Permission::WriteWorkOrders],
             self::Cashier => [Permission::IssueInvoices, Permission::RecordPayments],
-            self::Sales => [],
+            self::Sales => [Permission::ManageContracts, Permission::ManageProspects],
         };
     }
 }

@@ -32,6 +32,7 @@ class ClientController extends Controller
     {
         return Inertia::render('client/lookup', [
             'company' => $request->attributes->get('tenant')->only(['name', 'slug']),
+            'status' => $request->session()->get('status'),
             'reference' => $request->string('ref')->limit(30, '')->toString(),
         ]);
     }
@@ -66,6 +67,7 @@ class ClientController extends Controller
         return Inertia::render('client/ticket', [
             'company' => $request->attributes->get('tenant')->only(['name', 'slug', 'phone']),
             'ticket' => ClientView::of($ticket),
+            'onlinePayment' => (bool) $request->attributes->get('tenant')->setting('online_payment', false),
         ]);
     }
 

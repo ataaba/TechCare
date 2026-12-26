@@ -1,5 +1,6 @@
 <?php
 
+use App\Domains\Catalog\Http\CatalogImportController;
 use App\Domains\Catalog\Http\CatalogItemController;
 use App\Domains\Catalog\Http\CategoryController;
 use App\Domains\Catalog\Http\TaxController;
@@ -23,5 +24,7 @@ Route::middleware(['auth', 'verified', 'tenant.member'])->group(function () {
 
     Route::resource('catalog/categories', CategoryController::class)->only(['index', 'store', 'update']);
     Route::resource('catalog/taxes', TaxController::class)->only(['index', 'store', 'update']);
+    Route::get('catalog/items/import/template', [CatalogImportController::class, 'template'])->name('items.import.template');
+    Route::post('catalog/items/import', [CatalogImportController::class, 'store'])->middleware('throttle:10,1')->name('items.import');
     Route::resource('catalog/items', CatalogItemController::class)->only(['index', 'store', 'update']);
 });

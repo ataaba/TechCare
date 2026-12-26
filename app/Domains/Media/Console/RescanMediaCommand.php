@@ -2,6 +2,7 @@
 
 namespace App\Domains\Media\Console;
 
+use App\Domains\Media\Actions\DirectUpload;
 use App\Domains\Media\Jobs\ScanMedia;
 use App\Domains\Media\Models\Media;
 use App\Domains\Tenancy\Models\Tenant;
@@ -15,15 +16,20 @@ class RescanMediaCommand extends Command
 
     protected $description = 'Relance l’analyse des fichiers en attente depuis plus de 30 minutes';
 
-    public function handle(TenantContext $context): int
+    public function handle(TenantContext $context, DirectUpload $uploads): int
     {
         $count = 0;
 
         foreach (Tenant::pluck('id') as $tenantId) {
-            $context->run($tenantId, function () use (&$count): void {
+            $context->run($tenantId, function () use (&$count, $uploads): void {
                 foreach (Media::where('status', 'pending')->where('updated_at', '<', now()->subMinutes(30))->pluck('id') as $id) {
                     ScanMedia::dispatch($id);
                     $count++;
+                }
+
+                // Envoi direct abandonné depuis un jour : les morceaux sont supprimés.
+                foreach (Media::where('status', 'uploading')->where('created_at', '<', now()->subDay())->get() as $stale) {
+                    $uploads->cancel($stale);
                 }
             });
         }

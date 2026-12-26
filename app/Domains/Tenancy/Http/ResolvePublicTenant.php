@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tenancy\Http;
 
+use App\Domains\Platform\Support\Suspension;
 use App\Domains\Tenancy\Models\Tenant;
 use App\Domains\Tenancy\TenantContext;
 use Closure;
@@ -17,6 +18,7 @@ class ResolvePublicTenant
     {
         $tenant = Tenant::where('slug', $request->route('tenant'))->where('is_active', true)->firstOrFail();
 
+        Suspension::check($request, $tenant);
         $request->attributes->set('tenant', $tenant);
         $request->route()?->forgetParameter('tenant');
         $previous = $this->context->id();

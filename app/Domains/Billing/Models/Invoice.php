@@ -9,7 +9,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property string $reference
- * @property string $ticket_id
+ * @property string|null $ticket_id
+ * @property string|null $contract_id
  * @property int $subtotal
  * @property int $tax_total
  * @property int $total
@@ -17,7 +18,7 @@ use Illuminate\Support\Carbon;
  * @property array{name: string, address: string|null, phone: string|null, tax_number: string|null, footer: string|null} $issuer
  * @property Carbon $created_at
  */
-#[Fillable(['reference', 'ticket_id', 'issued_by_id', 'customer', 'issuer', 'subtotal', 'tax_total', 'total'])]
+#[Fillable(['reference', 'ticket_id', 'contract_id', 'period_start', 'issued_by_id', 'customer', 'issuer', 'subtotal', 'tax_total', 'total'])]
 class Invoice extends TenantModel
 {
     /** @return HasMany<InvoiceLine, $this> */

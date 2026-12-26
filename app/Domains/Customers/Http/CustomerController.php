@@ -81,7 +81,7 @@ class CustomerController extends Controller
             'phone' => ['required', 'string', 'max:20', 'regex:'.PhoneNumber::PATTERN, TenantRule::unique('customers', 'phone')->ignore($ignore)],
             'email' => ['required', 'email', 'max:255'],
             'address' => ['nullable', 'string', 'max:255'],
-            'contact_preference' => ['sometimes', 'in:email,phone'],
+            'contact_preference' => ['sometimes', 'in:email,phone,sms,whatsapp'],
         ]);
     }
 }

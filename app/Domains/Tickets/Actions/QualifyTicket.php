@@ -2,7 +2,7 @@
 
 namespace App\Domains\Tickets\Actions;
 
-use App\Domains\Tenancy\Models\Tenant;
+use App\Domains\Planning\Support\Sla;
 use App\Domains\Tickets\Enums\TicketStatus;
 use App\Domains\Tickets\Models\Ticket;
 use App\Models\User;
@@ -12,9 +12,7 @@ use Illuminate\Validation\ValidationException;
 /** INT-01 : priorité réelle, catégorie, agence, mode et délai cible. */
 class QualifyTicket
 {
-    private const DEFAULT_SLA_HOURS = ['urgente' => 8, 'haute' => 24, 'normale' => 72, 'basse' => 168];
-
-    public function __construct(private TransitionTicket $transition) {}
+    public function __construct(private TransitionTicket $transition, private Sla $sla) {}
 
     /** @param  array{priority: string, category_id: string, agency_id: string, service_mode: string, address?: string|null}  $data */
     public function handle(Ticket $ticket, array $data, User $actor, ?int $version = null): void
@@ -29,15 +27,7 @@ class QualifyTicket
                 $this->checkCorrection($locked, $data['agency_id'], $version);
             }
 
-            // Une correction ne remet pas le délai à zéro : il court depuis la qualification.
-            $since = $first ? now() : ($locked->statusEvents()->reorder()->latest('id')
-                ->where('to_status', TicketStatus::Qualified->value)->first()?->getAttribute('created_at') ?? now());
-
-            $tenant = Tenant::findOrFail($ticket->tenant_id);
-            $hours = (int) $tenant->setting("sla_hours.{$data['priority']}", self::DEFAULT_SLA_HOURS[$data['priority']]);
-
-            // Heures calendaires ; les horaires et pauses du SLA relèvent du lot 2.
-            $ticket->update([...$data, 'due_at' => $since->copy()->addHours($hours)]);
+            $ticket->update([...$data, 'due_at' => $this->sla->deadline($ticket, $data['priority'])]);
 
             if (! $first) {
                 $ticket->forceFill(['version' => $locked->version + 1])->save();

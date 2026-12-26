@@ -4,6 +4,7 @@ namespace App\Domains\Media\Actions;
 
 use App\Domains\Media\Jobs\ScanMedia;
 use App\Domains\Media\Models\Media;
+use App\Domains\Platform\Support\Quota;
 use App\Domains\Tickets\Models\Ticket;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -14,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 /** CLI-02 : contrôle du type réel, des tailles et des quotas, puis quarantaine. */
 class StoreMedia
 {
-    private const TYPES = [
+    public const TYPES = [
         'image/jpeg' => ['photo', 'jpg'], 'image/png' => ['photo', 'png'],
         'image/webp' => ['photo', 'webp'], 'video/mp4' => ['video', 'mp4'],
     ];
@@ -29,17 +30,13 @@ class StoreMedia
             $this->fail('Fichier trop volumineux.');
         }
 
-        return DB::transaction(function () use ($ticket, $file, $actor, $stage, $kind, $extension, $limits): Media {
+        return DB::transaction(function () use ($ticket, $file, $actor, $stage, $kind, $extension): Media {
             Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
-            $count = Media::where('ticket_id', $ticket->id)->where('stage', $stage)->where('kind', $kind)->where('status', '!=', 'rejected')->count();
+            $this->ensureRoom($ticket, $stage, $kind);
+            app(Quota::class)->ensureStorage((int) $file->getSize());
 
-            if ($count >= $limits['max_count']) {
-                $this->fail('Nombre maximal de fichiers atteint.');
-            }
-
-            $directory = "quarantine/tenants/{$ticket->getAttribute('tenant_id')}/tickets/{$ticket->id}";
-            $path = $file->storeAs($directory, strtolower((string) Str::ulid()).".{$extension}", config('techcare.media.disk'));
+            $path = $file->storeAs($this->directory($ticket), strtolower((string) Str::ulid()).".{$extension}", config('techcare.media.disk'));
 
             $media = Media::create([
                 'ticket_id' => $ticket->id, 'uploaded_by_id' => $actor?->id, 'stage' => $stage, 'kind' => $kind,
@@ -51,6 +48,22 @@ class StoreMedia
 
             return $media;
         });
+    }
+
+    /** À appeler dans une transaction, le dossier verrouillé. */
+    public function ensureRoom(Ticket $ticket, string $stage, string $kind): void
+    {
+        $count = Media::where('ticket_id', $ticket->id)->where('stage', $stage)->where('kind', $kind)->where('status', '!=', 'rejected')->count();
+
+        if ($count >= config("techcare.media.{$kind}.max_count")) {
+            $this->fail('Nombre maximal de fichiers atteint.');
+        }
+    }
+
+    /** Emplacement de quarantaine d'un nouveau fichier. */
+    public function directory(Ticket $ticket): string
+    {
+        return "quarantine/tenants/{$ticket->getAttribute('tenant_id')}/tickets/{$ticket->id}";
     }
 
     private function fail(string $message): never

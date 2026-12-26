@@ -45,7 +45,7 @@ class Ticket extends TenantModel
     {
         return [
             'status' => TicketStatus::class, 'status_before_hold' => TicketStatus::class, 'version' => 'integer',
-            'appointment_at' => 'datetime', 'due_at' => 'datetime', 'completed_at' => 'datetime',
+            'appointment_at' => 'datetime', 'due_at' => 'datetime', 'completed_at' => 'datetime', 'sla_paused_at' => 'datetime', 'sla_alerted_at' => 'datetime',
             'closed_at' => 'datetime', 'consented_at' => 'datetime',
         ];
     }
@@ -116,5 +116,15 @@ class Ticket extends TenantModel
     public function isWaitingOnQuote(): bool
     {
         return $this->status->isHold() && $this->status_before_hold === TicketStatus::QuotePending;
+    }
+
+    /** Délai dépassé, hors attentes et dossiers terminés.
+     *
+     * @param  Builder<Ticket>  $query
+     */
+    public function scopeOverdue(Builder $query): void
+    {
+        $query->where('due_at', '<', now())->whereNull('completed_at')->whereNull('sla_paused_at')
+            ->whereNotIn('status', [TicketStatus::Delivered->value, TicketStatus::Closed->value, TicketStatus::Cancelled->value]);
     }
 }

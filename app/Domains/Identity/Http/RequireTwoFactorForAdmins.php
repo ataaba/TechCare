@@ -13,7 +13,7 @@ class RequireTwoFactorForAdmins
     /** Routes nécessaires pour activer la double authentification ou quitter. */
     private const ALLOWED = [
         'security.edit', 'two-factor.*', 'passkey.*', 'password.*', 'user-password.*',
-        'verification.*', 'profile.*', 'logout',
+        'verification.*', 'profile.*', 'logout', 'sessions.*', 'first-password.*',
     ];
 
     public function handle(Request $request, Closure $next): Response

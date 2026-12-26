@@ -27,6 +27,11 @@ class SaveQuoteDraft
 
     public function __construct(private NumberGenerator $numbers) {}
 
+    public static function accepts(Ticket $ticket): bool
+    {
+        return in_array($ticket->status, self::OPEN, true) || $ticket->isWaitingOnQuote();
+    }
+
     /**
      * @param  list<array<string, mixed>>  $lines
      * @param  array{delay_days?: int|null, conditions?: string|null}  $terms
@@ -36,7 +41,7 @@ class SaveQuoteDraft
         return DB::transaction(function () use ($ticket, $lines, $terms, $actor): QuoteVersion {
             $locked = Ticket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
 
-            if (! in_array($locked->status, self::OPEN, true) && ! $locked->isWaitingOnQuote()) {
+            if (! self::accepts($locked)) {
                 throw ValidationException::withMessages(['ticket' => 'Un devis ne peut pas être préparé à cette étape.']);
             }
 

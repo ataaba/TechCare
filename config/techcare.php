@@ -6,7 +6,20 @@ return [
     'database_app_role' => env('DB_APP_ROLE', 'techcare_app'),
 
     /* SEC-01. Ne désactiver que sur un poste de développement. */
-    'require_admin_two_factor' => (bool) env('REQUIRE_ADMIN_TWO_FACTOR', true),
+    // Affiché sur la page « Aide et support ». Vide : rien n'est proposé.
+    'contact' => ['email' => env('SUPPORT_EMAIL'), 'phone' => env('SUPPORT_PHONE')],
+
+    'require_admin_two_factor' => (bool) env('REQUIRE_ADMIN_TWO_FACTOR', false),
+
+    /* Proxys dont on croit les en-têtes X-Forwarded-* : « * » si seul le proxy atteint l'application. */
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    /* NOT-01 et FIN-03 : prestataires externes. « log » et « fake » ne sont que des simulations. */
+    'messaging' => ['driver' => env('MESSAGING_DRIVER', 'log')],
+    'payments' => ['driver' => env('PAYMENT_DRIVER', 'fake'), 'secret' => env('PAYMENT_WEBHOOK_SECRET')],
+
+    /* SAA-04 : à n'ouvrir qu'après la recette d'isolation et la validation des tarifs. */
+    'signup' => ['enabled' => (bool) env('SIGNUP_ENABLED', false), 'trial_days' => (int) env('TRIAL_DAYS', 14)],
 
     /* CLI-02. */
     'media' => [

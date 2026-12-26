@@ -5,9 +5,12 @@ namespace App\Domains\Tickets\Http;
 use App\Domains\Catalog\Models\CatalogItem;
 use App\Domains\Catalog\Models\ServiceCategory;
 use App\Domains\Catalog\Models\Tax;
+use App\Domains\Contracts\Models\Contract;
+use App\Domains\Diagnostics\Actions\SaveDiagnostic;
 use App\Domains\Diagnostics\Models\Diagnostic;
 use App\Domains\Diagnostics\Models\DiagnosticRevision;
 use App\Domains\Identity\Enums\Permission;
+use App\Domains\Quotes\Actions\SaveQuoteDraft;
 use App\Domains\Quotes\Models\Quote;
 use App\Domains\Reception\Models\CustodyTransfer;
 use App\Domains\Reception\Models\Handover;
@@ -58,15 +61,16 @@ class TicketController extends Controller
 
         return Inertia::render('tickets/index', [
             'filters' => $filters,
+            // Pour ouvrir un dossier depuis la liste.
+            'categories' => ServiceCategory::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'tickets' => Ticket::visibleTo($request->user())
                 ->with(['customer:id,name,phone', 'technician:id,name', 'category:id,name'])
                 ->withExists(['messages as awaiting_reply' => $unanswered])
                 ->when($filters['priority'] ?? null, fn ($q, $v) => $q->where('priority', $v))
                 ->when($filters['agency_id'] ?? null, fn ($q, $v) => $q->where('agency_id', $v))
                 ->when($filters['awaiting_reply'] ?? false, fn ($q) => $q->whereHas('messages', $unanswered))
-                ->when($filters['overdue'] ?? false, fn ($q) => $q->where('due_at', '<', now())
-                    ->whereNull('completed_at')
-                    ->whereNotIn('status', [TicketStatus::Closed->value, TicketStatus::Cancelled->value]))
+                ->when($filters['overdue'] ?? false, fn ($q) => $q->overdue())
                 ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
                 ->when($filters['technician_id'] ?? null, fn ($q, $v) => $q->where('technician_id', $v))
                 ->when($filters['search'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q
@@ -81,8 +85,18 @@ class TicketController extends Controller
     {
         Gate::authorize('view', $ticket);
 
+        $user = request()->user();
+        $next = $ticket->status->isHold() ? array_filter([$ticket->status_before_hold, TicketStatus::Cancelled]) : $ticket->status->next();
+
         return Inertia::render('tickets/show', [
+            // Les seuls changements de statut que cette personne peut choisir ; le serveur les revérifie.
+            'transitions' => array_values(array_map(
+                fn (TicketStatus $to) => ['value' => $to->value, 'label' => $to->label(), 'needsReason' => $to->requiresReason()],
+                array_filter($next, fn (TicketStatus $to) => $user->can('transition', [$ticket, $to])),
+            )),
             'ticket' => $ticket->load(['customer', 'equipment', 'category:id,name', 'technician:id,name', 'statusEvents.author:id,name', 'messages.author:id,name', 'media']),
+            'diagnosticOpen' => SaveDiagnostic::accepts($ticket),
+            'quoteOpen' => SaveQuoteDraft::accepts($ticket),
             'satisfaction' => SatisfactionResponse::where('ticket_id', $ticket->id)->first(['rating', 'comment', 'created_at']),
             'quote' => Quote::where('ticket_id', $ticket->id)->with('versions.lines')->first(),
             // Pour composer un devis : seulement ce qui est encore proposable.
@@ -101,6 +115,12 @@ class TicketController extends Controller
                 ->map->only(['id', 'name'])->values(),
             'agencies' => Agency::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'categories' => ServiceCategory::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            // Contrat du dossier, et ceux qui couvrent ce client aujourd'hui.
+            'contract' => $ticket->getAttribute('contract_id') ? Contract::whereKey($ticket->getAttribute('contract_id'))->first(['id', 'reference']) : null,
+            'contracts' => $user->can(Permission::AssignTickets->value) || $user->can(Permission::ManageContracts->value)
+                ? Contract::where('customer_id', $ticket->getAttribute('customer_id'))->where('status', 'active')
+                    ->whereDate('starts_on', '<=', now())->whereDate('ends_on', '>=', now())->get(['id', 'reference'])
+                : [],
         ]);
     }
 

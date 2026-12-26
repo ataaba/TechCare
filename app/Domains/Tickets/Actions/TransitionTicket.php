@@ -3,10 +3,14 @@
 namespace App\Domains\Tickets\Actions;
 
 use App\Domains\Identity\Enums\Permission;
+use App\Domains\Planning\Models\PlannedSlot;
+use App\Domains\Planning\Support\Sla;
 use App\Domains\Reception\Models\Reception;
+use App\Domains\Stock\Actions\StockLedger;
 use App\Domains\Tickets\Enums\TicketStatus;
 use App\Domains\Tickets\Models\Ticket;
 use App\Domains\Tickets\Notifications\TicketNotifier;
+use App\Domains\Warranty\Actions\IssueWarranties;
 use App\Domains\WorkOrders\Actions\OpenWorkOrder;
 use App\Domains\WorkOrders\Models\WorkOrder;
 use App\Models\User;
@@ -20,6 +24,9 @@ class TransitionTicket
         private WorkAuthorization $authorization,
         private TicketNotifier $notifier,
         private OpenWorkOrder $workOrders,
+        private StockLedger $stock,
+        private IssueWarranties $warranties,
+        private Sla $sla,
     ) {}
 
     public function handle(Ticket $ticket, TicketStatus $to, ?User $actor, ?string $reason = null, ?int $expectedVersion = null): Ticket
@@ -74,12 +81,28 @@ class TransitionTicket
                     TicketStatus::Reopened => null,
                     default => $locked->closed_at,
                 },
-            ])->save();
+            ]);
+            $this->sla->onTransition($locked, $to);
+            $locked->save();
 
             $locked->statusEvents()->create([
                 'from_status' => $from->value, 'to_status' => $to->value,
                 'user_id' => $actor?->id, 'reason' => $reason, 'is_exception' => $isException,
             ]);
+
+            // Intervention finie ou abandonnée : les réservations restantes sont libérées.
+            if (in_array($to, [TicketStatus::Ready, TicketStatus::Closed, TicketStatus::Cancelled, TicketStatus::Unrepairable], true)) {
+                $this->stock->release($locked->id);
+            }
+
+            // Les créneaux à venir d'un dossier abandonné libèrent le planning.
+            if (in_array($to, [TicketStatus::Closed, TicketStatus::Cancelled], true)) {
+                PlannedSlot::where('ticket_id', $locked->id)->where('status', 'planned')->get()->each->update(['status' => 'cancelled']);
+            }
+
+            if ($to === TicketStatus::Delivered) {
+                $this->warranties->handle($locked);
+            }
 
             if ($to === TicketStatus::InProgress) {
                 $this->workOrders->handle($locked);

@@ -15,16 +15,18 @@ use App\Domains\Billing\Models\Payment;
 use App\Domains\Billing\Support\CreditNotePdf;
 use App\Domains\Billing\Support\InvoicePdf;
 use App\Domains\Billing\Support\ReceiptPdf;
+use App\Domains\Contracts\Models\Contract;
 use App\Domains\Identity\Enums\Permission;
 use App\Domains\Identity\Enums\Role;
-use App\Domains\Support\Csv;
 use App\Domains\Support\Money;
+use App\Domains\Support\Spreadsheet;
 use App\Domains\Tenancy\Models\Agency;
 use App\Domains\Tenancy\Models\Tenant;
 use App\Domains\Tickets\Models\Ticket;
 use App\Domains\Tickets\Notifications\TicketNotifier;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,7 +47,9 @@ class BillingController extends Controller
 
         return Inertia::render('billing/ticket', [
             'ticket' => $ticket,
-            'balance' => $balance->of($ticket->id),
+            'balance' => $totals = $balance->of($ticket->id),
+            // Facturable : bon statut, et aucune facture encore en vigueur.
+            'canInvoice' => IssueInvoice::accepts($ticket) && $totals['invoiced'] - $totals['credited'] <= 0,
             'invoices' => Invoice::where('ticket_id', $ticket->id)->with(['lines', 'creditNotes'])->get(),
             'payments' => Payment::where('ticket_id', $ticket->id)->orderBy('id')->get(),
         ]);
@@ -55,27 +59,16 @@ class BillingController extends Controller
     {
         $this->authorizeBilling($request, $ticket, Permission::IssueInvoices);
 
-        $data = $request->validate([
-            'lines' => ['array', 'max:50'],
-            'lines.*.description' => ['required', 'string', 'max:255'],
-            'lines.*.quantity_milli' => ['required', 'integer', 'min:1', 'max:1000000'],
-            'lines.*.unit_price' => ['required', 'integer', 'min:0', 'max:1000000000'],
-        ]);
+        $data = $request->validate(BillingRules::invoice());
 
-        $lines = array_values(array_map(fn (array $l) => [
-            'description' => (string) $l['description'],
-            'quantity_milli' => (int) $l['quantity_milli'],
-            'unit_price' => (int) $l['unit_price'],
-        ], $data['lines'] ?? []));
-
-        $issue->handle($ticket, $request->user(), $lines);
+        $issue->handle($ticket, $request->user(), BillingRules::lines($data['lines'] ?? []));
 
         return back();
     }
 
     public function creditNote(Request $request, Invoice $invoice, IssueCreditNote $issue): RedirectResponse
     {
-        $this->authorizeBilling($request, Ticket::findOrFail($invoice->ticket_id), Permission::RefundPayments);
+        $this->subjectOf($request, $invoice, Permission::RefundPayments);
 
         $data = $request->validate(['amount' => ['required', 'integer', 'min:1'], 'reason' => ['required', 'string', 'max:500']]);
         $issue->handle($invoice, (int) $data['amount'], $data['reason'], $request->user());
@@ -88,14 +81,7 @@ class BillingController extends Controller
         $refund = $request->boolean('refund');
         $this->authorizeBilling($request, $ticket, $refund ? Permission::RefundPayments : Permission::RecordPayments);
 
-        $data = $request->validate([
-            'amount' => ['required', 'integer', 'min:1', 'max:1000000000'],
-            'method' => ['required', Rule::enum(PaymentMethod::class)],
-            'idempotency_key' => ['required', 'uuid'],
-            // Hors espèces, la référence de la transaction est obligatoire pour le rapprochement.
-            'external_reference' => ['nullable', 'required_unless:method,especes', 'string', 'max:80'],
-            'note' => [Rule::requiredIf($refund), 'nullable', 'string', 'max:500'],
-        ]);
+        $data = $request->validate(BillingRules::payment($refund));
 
         $record->handle(
             $ticket, $request->user(), (int) $data['amount'], PaymentMethod::from($data['method']),
@@ -118,24 +104,18 @@ class BillingController extends Controller
 
     public function invoicePdf(Request $request, Invoice $invoice): Response
     {
-        $ticket = Ticket::findOrFail($invoice->ticket_id);
-        $this->authorizeBilling($request, $ticket);
-
-        return InvoicePdf::stream($invoice, $ticket);
+        return InvoicePdf::stream($invoice, $this->subjectOf($request, $invoice));
     }
 
     public function receipt(Request $request, Payment $payment): Response
     {
-        $ticket = Ticket::findOrFail($payment->ticket_id);
-        $this->authorizeBilling($request, $ticket);
-
-        return ReceiptPdf::stream($payment, $ticket);
+        return ReceiptPdf::stream($payment, $this->subjectOf($request, $payment));
     }
 
     public function creditNotePdf(Request $request, CreditNote $creditNote): Response
     {
         $invoice = Invoice::whereKey($creditNote->getAttribute('invoice_id'))->firstOrFail();
-        $this->authorizeBilling($request, Ticket::findOrFail($invoice->ticket_id));
+        $this->subjectOf($request, $invoice);
 
         return CreditNotePdf::stream($creditNote, $invoice);
     }
@@ -191,13 +171,14 @@ class BillingController extends Controller
         Gate::authorize(Permission::RecordPayments->value);
         [$tenant, $period] = $this->period($request, 'payments_exported');
 
-        $payments = Payment::whereBetween('created_at', $period)->whereIn('ticket_id', $this->visibleTickets($request))->orderBy('id')->get();
+        $payments = Payment::whereBetween('created_at', $period)->where($this->visibleSubjects($request))->orderBy('id')->get();
+        $contracts = Contract::whereIn('id', $payments->pluck('contract_id')->filter())->pluck('reference', 'id');
         $tickets = Ticket::whereIn('id', $payments->pluck('ticket_id'))->pluck('reference', 'id');
         $agents = User::forCurrentTenant()->pluck('name', 'id');
 
-        return Csv::download('journal-caisse.csv', ['Date', 'Reçu', 'Dossier', 'Agent', 'Mode', 'Montant', 'Référence', 'Note'],
+        return Spreadsheet::download($request->string('format')->toString(), 'journal-caisse', ['Date', 'Reçu', 'Dossier', 'Agent', 'Mode', 'Montant', 'Référence', 'Note'],
             $payments->map(fn (Payment $p) => [
-                $tenant->localTime($p->created_at), $p->reference, $tickets[$p->ticket_id] ?? '', $agents[$p->getAttribute('recorded_by_id')] ?? '',
+                $tenant->localTime($p->created_at), $p->reference, $tickets[$p->ticket_id ?? ''] ?? $contracts[$p->contract_id ?? ''] ?? '', $agents[$p->getAttribute('recorded_by_id')] ?? '',
                 $p->method, $p->amount, $p->external_reference, $p->getAttribute('note'),
             ]));
     }
@@ -207,7 +188,7 @@ class BillingController extends Controller
     {
         abort_unless($request->user()->can(Permission::IssueInvoices->value) || $request->user()->can(Permission::RecordPayments->value), 403);
         [$tenant, $period] = $this->period($request, 'invoices_exported');
-        $visible = Invoice::whereIn('ticket_id', $this->visibleTickets($request));
+        $visible = Invoice::where($this->visibleSubjects($request));
 
         $invoices = (clone $visible)->whereBetween('created_at', $period)->get();
         $credits = CreditNote::whereIn('invoice_id', (clone $visible)->select('id'))->whereBetween('created_at', $period)->get();
@@ -224,7 +205,7 @@ class BillingController extends Controller
             return [$c->getAttribute('created_at'), 'Avoir', $c->reference, $invoice->customer['name'], -($c->amount - $tax), -$tax, -$c->amount, $invoice->reference];
         }))->sortBy(fn (array $row) => $row[0])->values();
 
-        return Csv::download('journal-ventes.csv', ['Date', 'Type', 'Numéro', 'Client', 'HT', 'Taxes', 'TTC', 'Facture corrigée'],
+        return Spreadsheet::download($request->string('format')->toString(), 'journal-ventes', ['Date', 'Type', 'Numéro', 'Client', 'HT', 'Taxes', 'TTC', 'Facture corrigée'],
             $rows->map(fn (array $row) => [$tenant->localTime($row[0]), ...array_slice($row, 1)]));
     }
 
@@ -235,7 +216,7 @@ class BillingController extends Controller
      */
     private function period(Request $request, string $event): array
     {
-        $data = $request->validate(['from' => ['required', 'date_format:Y-m-d'], 'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from']]);
+        $data = $request->validate(['from' => ['required', 'date_format:Y-m-d'], 'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'], 'format' => ['nullable', 'in:csv,xlsx']]);
         $tenant = Tenant::findOrFail($request->user()->tenant_id);
         activity()->withProperties($data)->log($event);
 
@@ -249,6 +230,55 @@ class BillingController extends Controller
     private function visibleTickets(Request $request): Builder
     {
         return Ticket::visibleTo($request->user())->select('id');
+    }
+
+    /** Écritures des dossiers et des contrats que la personne peut voir. */
+    private function visibleSubjects(Request $request): Closure
+    {
+        $user = $request->user();
+
+        return fn (Builder $query) => $query->whereIn('ticket_id', $this->visibleTickets($request))
+            ->orWhereIn('contract_id', Contract::query()->when(! $user->hasRole(Role::Admin->value),
+                fn ($q) => $q->whereIn('agency_id', $user->agencies()->pluck('agencies.id')))->select('id'));
+    }
+
+    /** Dossier ou contrat d'une écriture, après contrôle des droits. */
+    private function subjectOf(Request $request, Invoice|Payment $entry, ?Permission $permission = null): Ticket|Contract
+    {
+        if ($entry->ticket_id !== null) {
+            $ticket = Ticket::whereKey($entry->ticket_id)->firstOrFail();
+            $this->authorizeBilling($request, $ticket, $permission);
+
+            return $ticket;
+        }
+
+        $contract = Contract::whereKey($entry->contract_id)->firstOrFail();
+        $this->authorizeContract($request, $contract, $permission);
+
+        return $contract;
+    }
+
+    private function authorizeContract(Request $request, Contract $contract, ?Permission $permission = null): void
+    {
+        $user = $request->user();
+        abort_unless($user->hasRole(Role::Admin->value) || $user->agencies()->whereKey($contract->agency_id)->exists(), 404);
+        abort_unless($permission ? $user->can($permission->value)
+            : $user->can(Permission::IssueInvoices->value) || $user->can(Permission::RecordPayments->value), 403);
+    }
+
+    /** Règlement d'une facture de contrat : mêmes règles que pour un dossier. */
+    public function payContract(Request $request, Contract $contract, RecordPayment $record): RedirectResponse
+    {
+        $refund = $request->boolean('refund');
+        $this->authorizeContract($request, $contract, $refund ? Permission::RefundPayments : Permission::RecordPayments);
+        $data = $request->validate(BillingRules::payment($refund));
+
+        $record->handle(
+            $contract, $request->user(), (int) $data['amount'], PaymentMethod::from($data['method']),
+            $data['idempotency_key'], $data['external_reference'] ?? null, $refund, $data['note'] ?? null,
+        );
+
+        return back();
     }
 
     /** @return Builder<Agency> */

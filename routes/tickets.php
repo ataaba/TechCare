@@ -3,32 +3,47 @@
 use App\Domains\Billing\Http\BillingController;
 use App\Domains\Customers\Http\ContactController;
 use App\Domains\Customers\Http\CustomerController;
+use App\Domains\Customers\Http\CustomerImportController;
 use App\Domains\Customers\Http\EquipmentController;
+use App\Domains\Customers\Http\PrivacyController;
 use App\Domains\Diagnostics\Http\DiagnosticController;
 use App\Domains\Media\Http\MediaController;
+use App\Domains\Media\Http\UploadController;
+use App\Domains\OnlinePayments\Http\OnlinePaymentController;
 use App\Domains\Quotes\Http\QuoteController;
 use App\Domains\Reception\Http\ReceptionController;
 use App\Domains\Reporting\Http\ReportingController;
 use App\Domains\Tickets\Http\ClientController;
+use App\Domains\Tickets\Http\DeskController;
 use App\Domains\Tickets\Http\PublicRequestController;
 use App\Domains\Tickets\Http\TicketController;
 use App\Domains\WorkOrders\Http\WorkOrderController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'tenant.member'])->group(function () {
+    Route::get('customers/import/template', [CustomerImportController::class, 'template'])->name('customers.import.template');
+    Route::post('customers/import', [CustomerImportController::class, 'store'])->middleware('throttle:10,1')->name('customers.import');
     Route::resource('customers', CustomerController::class)->only(['index', 'show', 'store', 'update']);
+    Route::get('customers/{customer}/donnees', [PrivacyController::class, 'export'])->name('customers.export-data');
+    Route::post('customers/{customer}/anonymisation', [PrivacyController::class, 'anonymize'])->name('customers.anonymize');
     Route::post('customers/{customer}/contacts', [ContactController::class, 'store'])->name('customers.contacts.store');
     Route::put('customers/{customer}/contacts/{contact}', [ContactController::class, 'update'])->name('customers.contacts.update');
     Route::delete('customers/{customer}/contacts/{contact}', [ContactController::class, 'destroy'])->name('customers.contacts.destroy');
     Route::post('customers/{customer}/equipments', [EquipmentController::class, 'store'])->name('customers.equipments.store');
     Route::put('customers/{customer}/equipments/{equipment}', [EquipmentController::class, 'update'])->name('customers.equipments.update');
     Route::resource('tickets', TicketController::class)->only(['index', 'show', 'store']);
+    Route::get('accueil', [DeskController::class, 'show'])->name('desk.show');
+    Route::post('accueil', [DeskController::class, 'store'])->name('desk.store');
     Route::post('tickets/{ticket}/qualify', [TicketController::class, 'qualify'])->name('tickets.qualify');
     Route::post('tickets/{ticket}/assign', [TicketController::class, 'assign'])->name('tickets.assign');
     Route::post('tickets/{ticket}/transition', [TicketController::class, 'transition'])->name('tickets.transition');
     Route::post('tickets/{ticket}/appointment', [TicketController::class, 'appointment'])->name('tickets.appointment');
     Route::post('tickets/{ticket}/messages', [TicketController::class, 'message'])->name('tickets.messages');
     Route::post('tickets/{ticket}/media', [MediaController::class, 'store'])->name('tickets.media');
+    Route::post('tickets/{ticket}/uploads', [UploadController::class, 'store'])->name('uploads.store');
+    Route::get('tickets/{ticket}/uploads/{media}', [UploadController::class, 'show'])->name('uploads.show');
+    Route::post('tickets/{ticket}/uploads/{media}/complete', [UploadController::class, 'complete'])->name('uploads.complete');
+    Route::delete('tickets/{ticket}/uploads/{media}', [UploadController::class, 'destroy'])->name('uploads.destroy');
     Route::get('media/{media}', [MediaController::class, 'show'])->name('media.show');
 
     Route::post('tickets/{ticket}/reception', [ReceptionController::class, 'store'])->name('tickets.reception');
@@ -85,5 +100,12 @@ Route::prefix('{tenant}')->middleware('tenant.public')->group(function () {
     Route::get('suivi/dossiers/{ticket}/avoirs/{creditNote}/pdf', [ClientController::class, 'creditNote'])->name('client.credit.pdf');
     Route::get('suivi/dossiers/{ticket}/recus/{payment}/pdf', [ClientController::class, 'receipt'])->name('client.receipt.pdf');
     Route::post('suivi/dossiers/{ticket}/avis', [ReportingController::class, 'survey'])->middleware('throttle:10,1')->name('client.survey');
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::post('suivi/dossiers/{ticket}/uploads', [UploadController::class, 'store'])->name('client.uploads.store');
+        Route::get('suivi/dossiers/{ticket}/uploads/{media}', [UploadController::class, 'show'])->name('client.uploads.show');
+        Route::post('suivi/dossiers/{ticket}/uploads/{media}/complete', [UploadController::class, 'complete'])->name('client.uploads.complete');
+        Route::delete('suivi/dossiers/{ticket}/uploads/{media}', [UploadController::class, 'destroy'])->name('client.uploads.destroy');
+    });
+    Route::post('suivi/dossiers/{ticket}/paiement', [OnlinePaymentController::class, 'start'])->middleware('throttle:6,1')->name('client.pay');
     Route::post('suivi/dossiers/{ticket}/fichiers', [MediaController::class, 'storeFromClient'])->middleware('throttle:20,1')->name('client.media');
 });

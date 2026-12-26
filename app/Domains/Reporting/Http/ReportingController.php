@@ -4,6 +4,8 @@ namespace App\Domains\Reporting\Http;
 
 use App\Domains\Catalog\Models\ServiceCategory;
 use App\Domains\Identity\Enums\Role;
+use App\Domains\Platform\Support\Quota;
+use App\Domains\Reporting\Actions\AdvancedKpis;
 use App\Domains\Reporting\Actions\Kpis;
 use App\Domains\Reporting\Models\SatisfactionResponse;
 use App\Domains\Tenancy\Models\Agency;
@@ -24,7 +26,7 @@ use Inertia\Response;
 
 class ReportingController extends Controller
 {
-    public function index(Request $request, Kpis $kpis): Response
+    public function index(Request $request, Kpis $kpis, AdvancedKpis $advanced, Quota $quota): Response
     {
         $user = $request->user();
         abort_unless($user->hasRole([Role::Admin->value, Role::Operations->value]), 403);
@@ -50,6 +52,8 @@ class ReportingController extends Controller
         return Inertia::render('dashboard/kpis', [
             'filters' => [...$data, 'from' => $from->toDateString(), 'to' => $to->toDateString()],
             'kpis' => $kpis->get($from->utc(), $to->utc(), [...$data, 'agency_ids' => $agencies]),
+            // Coûts et marges : réservés à l'administrateur.
+            'advanced' => $admin && $quota->allows('reporting') ? $advanced->get($from->utc(), $to->utc(), $agencies === null ? null : array_values($agencies)) : null,
             // Libellés des regroupements et choix des filtres.
             'agencies' => Agency::when($own !== null, fn ($q) => $q->whereIn('id', $own))->orderBy('name')->get(['id', 'name']),
             'categories' => ServiceCategory::orderBy('name')->get(['id', 'name']),

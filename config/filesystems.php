@@ -56,7 +56,8 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
+            // Un échec d'écriture doit interrompre le traitement, pas passer inaperçu.
+            'throw' => true,
             'report' => false,
         ],
 

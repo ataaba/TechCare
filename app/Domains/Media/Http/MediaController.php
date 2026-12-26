@@ -4,6 +4,7 @@ namespace App\Domains\Media\Http;
 
 use App\Domains\Media\Actions\StoreMedia;
 use App\Domains\Media\Models\Media;
+use App\Domains\Media\Storage\MultipartStorage;
 use App\Domains\Tickets\Enums\TicketStatus;
 use App\Domains\Tickets\Http\ClientSession;
 use App\Domains\Tickets\Models\Ticket;
@@ -38,10 +39,15 @@ class MediaController extends Controller
         return back();
     }
 
-    public function show(Media $media): StreamedResponse
+    public function show(Media $media, MultipartStorage $storage): StreamedResponse|RedirectResponse
     {
         Gate::authorize('view', Ticket::findOrFail($media->getAttribute('ticket_id')));
         abort_unless($media->getAttribute('status') === 'clean', 404);
+
+        // Sur R2 : lien signé de courte durée, qui permet aussi d'avancer dans une vidéo.
+        if ($storage->available()) {
+            return redirect()->away(Storage::disk(config('techcare.media.disk'))->temporaryUrl($media->getAttribute('path'), now()->addMinutes(5)));
+        }
 
         return Storage::disk(config('techcare.media.disk'))->response($media->getAttribute('path'), $media->getAttribute('original_name'), [
             'X-Content-Type-Options' => 'nosniff',

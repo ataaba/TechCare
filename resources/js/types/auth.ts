@@ -11,6 +11,7 @@ export type User = {
 };
 
 export type Auth = {
+    permissions: string[];
     user: User;
 };
 
