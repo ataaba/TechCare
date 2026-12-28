@@ -21,6 +21,7 @@ type Props = {
     };
     usage: { users: number; agencies: number; storage_mb: number };
     plans: Plan[];
+    onlinePayment: boolean;
     invoices: {
         id: string;
         reference: string;
@@ -37,6 +38,7 @@ export default function Subscription({
     usage,
     plans,
     invoices,
+    onlinePayment,
 }: Props) {
     const state = subscription.suspended_at
         ? 'Suspendu : consultation et export seulement.'
@@ -128,6 +130,30 @@ export default function Subscription({
                                       ? 'À régler'
                                       : 'Annulée',
                         },
+                        ...(onlinePayment
+                            ? [
+                                  {
+                                      label: '',
+                                      render: (i: Props['invoices'][number]) =>
+                                          i.status === 'due' && (
+                                              <Action
+                                                  type="button"
+                                                  onClick={() =>
+                                                      router.post(
+                                                          `/subscription/invoices/${i.id}/checkout`,
+                                                          {},
+                                                          {
+                                                              preserveScroll: true,
+                                                          },
+                                                      )
+                                                  }
+                                              >
+                                                  Payer en ligne
+                                              </Action>
+                                          ),
+                                  },
+                              ]
+                            : []),
                     ]}
                 />
             </div>

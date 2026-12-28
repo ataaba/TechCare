@@ -26,6 +26,7 @@
 | `BACKUP_PASSPHRASE` | Phrase de chiffrement. **La garder aussi hors du serveur** : sans elle, les sauvegardes sont illisibles. |
 | `BACKUP_BUCKET`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`, `BACKUP_ENDPOINT` | Espace R2 des sauvegardes |
 | `SIGNUP_ENABLED` | `false` tant que les offres ne sont pas commercialisées |
+| `DEXPAY_PUBLIC_KEY`, `DEXPAY_SECRET_KEY` | Clés réelles de l’application DexPay dédiée. Vides : les abonnements se règlent à la main. |
 
 Sur R2, la règle CORS de l'espace des médias doit autoriser `PUT` depuis `APP_URL`.
 

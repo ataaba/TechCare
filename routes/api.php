@@ -7,12 +7,15 @@ use App\Domains\Api\Http\QuoteController;
 use App\Domains\Api\Http\TicketController;
 use App\Domains\Api\Http\TokenController;
 use App\Domains\OnlinePayments\Http\OnlinePaymentController;
+use App\Domains\Platform\Http\SubscriptionPaymentController;
 use Illuminate\Support\Facades\Route;
 
 // Préfixe /v1 (voir bootstrap/app.php).
 Route::post('auth/token', [TokenController::class, 'store'])->middleware('throttle:api-login')->name('api.token.store');
 
 Route::post('webhooks/payments/{tenant}', [OnlinePaymentController::class, 'webhook'])->middleware('tenant.public')->name('api.webhooks.payments');
+
+Route::post('webhooks/dexpay', [SubscriptionPaymentController::class, 'webhook'])->name('api.webhooks.dexpay');
 
 Route::prefix('public/{tenant}')->middleware('tenant.public')->group(function () {
     Route::post('requests', [PublicController::class, 'store'])->middleware('throttle:public-request')->name('api.public.requests');

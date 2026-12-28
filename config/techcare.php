@@ -18,6 +18,16 @@ return [
     'messaging' => ['driver' => env('MESSAGING_DRIVER', 'log')],
     'payments' => ['driver' => env('PAYMENT_DRIVER', 'fake'), 'secret' => env('PAYMENT_WEBHOOK_SECRET')],
 
+    /* Abonnements : paiement en ligne proposé dès que les deux clés sont renseignées. */
+    'dexpay' => [
+        'public_key' => env('DEXPAY_PUBLIC_KEY'),
+        'secret_key' => env('DEXPAY_SECRET_KEY'),
+        // Vide : déduite du type de clé (test ou réelle).
+        'base_url' => env('DEXPAY_BASE_URL'),
+        // Poste de développement seulement : DexPay refuse les adresses locales.
+        'callback_url' => env('DEXPAY_CALLBACK_URL'),
+    ],
+
     /* SAA-04 : à n'ouvrir qu'après la recette d'isolation et la validation des tarifs. */
     'signup' => ['enabled' => (bool) env('SIGNUP_ENABLED', false), 'trial_days' => (int) env('TRIAL_DAYS', 14)],
 

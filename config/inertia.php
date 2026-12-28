@@ -15,6 +15,13 @@ return [
     |
     */
 
+    /*
+     * Les pages gardées dans l'historique du navigateur sont chiffrées ; la clé est détruite à chaque
+     * connexion et déconnexion, pour que « retour » ne montre pas les données d'un compte précédent.
+     * Nécessite HTTPS (ou localhost).
+     */
+    'history' => ['encrypt' => (bool) env('INERTIA_ENCRYPT_HISTORY', true)],
+
     'ssr' => [
         'enabled' => (bool) env('INERTIA_SSR_ENABLED', true),
         'url' => 'http://127.0.0.1:13714',

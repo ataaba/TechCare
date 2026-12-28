@@ -18,6 +18,8 @@ use App\Domains\Customers\Models\Equipment;
 use App\Domains\Identity\Enums\Role;
 use App\Domains\Media\Models\Media;
 use App\Domains\Planning\Models\PlannedSlot;
+use App\Domains\Platform\Models\SaasCheckout;
+use App\Domains\Platform\Models\SaasInvoice;
 use App\Domains\Platform\Models\SupportGrant;
 use App\Domains\Quotes\Models\Quote;
 use App\Domains\Quotes\Models\QuoteVersion;
@@ -61,7 +63,12 @@ class RouteIsolationTest extends TestCase
             $location = StockLocation::create(['agency_id' => $agency->id, 'name' => 'x']);
             $part = CatalogItem::create(['type' => 'part', 'name' => 'S', 'unit_price' => 1]);
 
+            $subscription = SaasInvoice::create(['tenant_id' => $stranger->tenant_id, 'reference' => 'AB-X', 'plan_code' => 'pro', 'amount' => 1, 'period_start' => now(), 'period_end' => now()]);
+            SaasCheckout::create(['saas_invoice_id' => $subscription->id, 'reference' => 'AB-X-1', 'amount' => 1, 'payment_url' => 'x', 'expires_at' => now()]);
+
             return [
+                'saasInvoice' => $subscription->id,
+                'reference' => 'AB-X-1',
                 'grant' => SupportGrant::create(['granted_by_id' => $stranger->id, 'reason' => 'x', 'expires_at' => now()->addHour()])->id,
                 'prospect' => Prospect::create(['type' => 'company', 'name' => 'x', 'phone' => '1', 'owner_id' => $stranger->id])->id,
                 'commission' => Commission::create(['user_id' => $stranger->id, 'month' => '2027-01', 'base' => 1, 'rate_bps' => 1, 'amount' => 1])->id,

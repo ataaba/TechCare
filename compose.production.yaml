@@ -45,6 +45,8 @@ x-app: &app
         MAIL_PASSWORD: ${MAIL_PASSWORD:-}
         MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
         SIGNUP_ENABLED: ${SIGNUP_ENABLED:-false}
+        DEXPAY_PUBLIC_KEY: ${DEXPAY_PUBLIC_KEY:-}
+        DEXPAY_SECRET_KEY: ${DEXPAY_SECRET_KEY:-}
     volumes:
         - storage:/app/storage/app
     depends_on:

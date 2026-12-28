@@ -3,8 +3,9 @@
 namespace App\Domains\Platform\Http;
 
 use App\Domains\Media\Models\Media;
-use App\Domains\Platform\Actions\RunSubscription;
+use App\Domains\Platform\Actions\SettleSaasInvoice;
 use App\Domains\Platform\Models\Plan;
+use App\Domains\Platform\Models\SaasCheckout;
 use App\Domains\Platform\Models\SaasInvoice;
 use App\Domains\Tenancy\Actions\CreateTenant;
 use App\Domains\Tenancy\Models\Agency;
@@ -15,7 +16,6 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,6 +55,7 @@ class ConsoleController extends Controller
             ]),
             'plans' => Plan::orderBy('monthly_price')->get(),
             'invoices' => SaasInvoice::where('status', 'due')->orderBy('period_start')->limit(200)->get(),
+            'reviews' => SaasCheckout::where('status', 'review')->with('invoice:id,reference,tenant_id')->orderBy('created_at')->get(),
         ]);
     }
 
@@ -112,18 +113,19 @@ class ConsoleController extends Controller
             'external_reference' => ['nullable', 'string', 'max:80'],
         ]);
 
-        DB::transaction(function () use ($saasInvoice, $data): void {
-            $locked = SaasInvoice::whereKey($saasInvoice->id)->lockForUpdate()->firstOrFail();
-            abort_unless($locked->status === 'due', 409, 'Cette facture n’est plus à régler.');
-            $locked->update([...$data, 'status' => 'paid', 'paid_at' => now()]);
+        abort_unless(
+            app(SettleSaasInvoice::class)->handle($saasInvoice->id, $data['method'], $data['external_reference'] ?? null),
+            409, 'Cette facture n’est plus à régler.',
+        );
 
-            $tenant = Tenant::whereKey($locked->tenant_id)->lockForUpdate()->firstOrFail();
-            $until = max((string) $tenant->getAttribute('paid_until'), $locked->period_end->toDateString());
-            $overdue = SaasInvoice::where('tenant_id', $tenant->id)->where('status', 'due')->where('period_start', '<', now()->toDateString())->exists();
-            $lift = ! $overdue && $tenant->getAttribute('suspension_reason') === RunSubscription::UNPAID;
+        return back();
+    }
 
-            $tenant->forceFill(['paid_until' => $until, ...($lift ? ['suspended_at' => null, 'suspension_reason' => null] : [])])->save();
-        });
+    /** Un paiement signalé a été traité (remboursement ou report fait à la main). */
+    public function resolveCheckout(SaasCheckout $saasCheckout): RedirectResponse
+    {
+        abort_unless($saasCheckout->status === 'review', 409);
+        $saasCheckout->update(['status' => 'resolved']);
 
         return back();
     }

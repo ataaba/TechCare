@@ -51,6 +51,12 @@ type Props = {
     tenants: Tenant[];
     plans: Plan[];
     invoices: Invoice[];
+    reviews: {
+        id: string;
+        reference: string;
+        amount: number;
+        invoice: { reference: string; tenant_id: string };
+    }[];
 };
 
 const features: Record<string, string> = {
@@ -190,7 +196,13 @@ function PlanForm({ plan }: { plan: Plan }) {
     );
 }
 
-export default function Platform({ metrics, tenants, plans, invoices }: Props) {
+export default function Platform({
+    metrics,
+    tenants,
+    plans,
+    invoices,
+    reviews,
+}: Props) {
     const [editing, setEditing] = useState<Tenant | 'new' | null>(null);
     const [assisting, setAssisting] = useState<Tenant | null>(null);
     const newFields: FieldSpec[] = [
@@ -347,6 +359,48 @@ export default function Platform({ metrics, tenants, plans, invoices }: Props) {
                     </span>
                 )}
             />
+            {reviews.length > 0 && (
+                <>
+                    <h2 className="mt-8 mb-1 text-[22px] font-semibold">
+                        Paiements à contrôler
+                    </h2>
+                    <p className="mb-3 text-[13px] text-muted-foreground">
+                        Argent reçu sur DexPay sans pouvoir solder la facture :
+                        montant différent ou facture déjà payée. Remboursez ou
+                        reportez, puis marquez comme traité.
+                    </p>
+                    <Table
+                        rows={reviews}
+                        empty=""
+                        columns={[
+                            {
+                                label: 'Référence DexPay',
+                                render: (r) => r.reference,
+                            },
+                            {
+                                label: 'Entreprise',
+                                render: (r) => tenantName(r.invoice.tenant_id),
+                            },
+                            { label: 'Montant', render: (r) => xof(r.amount) },
+                        ]}
+                        actions={(r) => (
+                            <button
+                                type="button"
+                                className="text-[13px] underline"
+                                onClick={() =>
+                                    router.post(
+                                        `/platform/checkouts/${r.id}/resolve`,
+                                        {},
+                                        { preserveScroll: true },
+                                    )
+                                }
+                            >
+                                Traité
+                            </button>
+                        )}
+                    />
+                </>
+            )}
             <h2 className="mt-8 mb-3 text-[22px] font-semibold">
                 Factures à régler
             </h2>

@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { LogOut, Menu, Moon, Sun } from 'lucide-react';
+import { LogOut, Menu, Moon, Sun, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import Logo from '@/components/logo';
 import {
@@ -127,7 +127,14 @@ export default function AppLayout({
 
             <div className="circuit flex min-w-0 flex-1 flex-col">
                 <header className="flex flex-wrap items-center justify-end gap-3 px-4 pt-4 text-sm text-muted-foreground sm:px-8">
-                    <span className="mr-auto">{auth.user?.name}</span>
+                    <Link
+                        href="/settings/profile"
+                        title="Mon compte"
+                        className="mr-auto flex items-center gap-2 text-foreground hover:underline"
+                    >
+                        <UserRound className="size-4" />
+                        {auth.user?.name}
+                    </Link>
                     <button
                         type="button"
                         onClick={() =>

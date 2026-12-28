@@ -9,6 +9,7 @@ use App\Domains\Media\Console\RescanMediaCommand;
 use App\Domains\Planning\Console\SlaAlertCommand;
 use App\Domains\Platform\Console\CreateSuperAdminCommand;
 use App\Domains\Platform\Console\RunSubscriptionsCommand;
+use App\Domains\Platform\Console\VerifySaasCheckoutsCommand;
 use App\Domains\Platform\Http\EnsureSubscription;
 use App\Domains\Platform\Http\RequireFeature;
 use App\Domains\Platform\Http\RequireSuperAdmin;
@@ -18,6 +19,7 @@ use App\Domains\Tenancy\Http\ResolvePublicTenant;
 use App\Domains\Tenancy\Http\SetTenantContext;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\PreventPageCaching;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,7 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withCommands([CreateTenantCommand::class, RescanMediaCommand::class, SlaAlertCommand::class, RunContractsCommand::class,
+    ->withCommands([CreateTenantCommand::class, RescanMediaCommand::class, SlaAlertCommand::class, RunContractsCommand::class, VerifySaasCheckoutsCommand::class,
         RunSubscriptionsCommand::class, CreateSuperAdminCommand::class])
     ->withMiddleware(function (Middleware $middleware): void {
         // L'entreprise doit être connue avant la résolution des modèles dans les routes.
@@ -52,6 +54,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
         $middleware->web(append: [
+            PreventPageCaching::class,
             SetTenantContext::class,
             EnsureAccountIsActive::class,
             RequireNewPassword::class,
